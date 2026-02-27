@@ -23,6 +23,7 @@ return [
     'CREATE_PAYMENT_PATH' => '/site/payadmit/create-payment.php',
     'LANDING_RETURN_PATH' => '/site/dir1/',
     'SUCCESS_RETURN_PATH' => '/site/dir-success/',
+    'PENDING_RETURN_PATH' => '/site/dir-success/?result=pending',
     'DECLINE_RETURN_PATH' => '/site/dir-success/?result=decline',
     'WEBHOOK_PATH' => '/site/payadmit/webhook.php',
 

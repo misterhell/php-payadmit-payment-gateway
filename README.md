@@ -7,7 +7,8 @@ Primary flow:
 - your site form posts to `payadmit/create-payment.php`;
 - module creates payment via PayAdmit API;
 - customer is redirected to PayAdmit `result.redirectUrl`;
-- after payment, customer is redirected to `/site/dir-success/` (configurable);
+- after payment, customer is redirected to `/site/dir-success/` (configurable), with forwarded website query params;
+- payload now includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, `declineReturnUrl` (`returnUrl` is set equal to `successReturnUrl`);
 - webhook callbacks are accepted by `payadmit/webhook.php`;
 - all events are written to `payadmit/logs/payadmit.log`.
 
@@ -36,6 +37,32 @@ Optional form fields supported by `create-payment.php`:
 
 If omitted or invalid, values from `payadmit/config/variables.php` are used.
 
+To forward all current page query params to the success redirect URL, add hidden `forward_query[...]` inputs.
+
+PHP page example:
+
+```php
+<?php foreach ($_GET as $k => $v): ?>
+  <input type="hidden" name="forward_query[<?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8') ?>]" value="<?= htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8') ?>">
+<?php endforeach; ?>
+```
+
+Plain HTML + JS example:
+
+```html
+<script>
+  const form = document.querySelector('form[action="/site/payadmit/create-payment.php"]');
+  const params = new URLSearchParams(window.location.search);
+  for (const [key, value] of params.entries()) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = `forward_query[${key}]`;
+    input.value = value;
+    form.appendChild(input);
+  }
+</script>
+```
+
 ## Module files
 
 - `payadmit/create-payment.php` - create payment and redirect.
@@ -55,6 +82,7 @@ Open `payadmit/config/variables.php` and set:
   - `CREATE_PAYMENT_PATH`
   - `LANDING_RETURN_PATH`
   - `SUCCESS_RETURN_PATH`
+  - `PENDING_RETURN_PATH`
   - `DECLINE_RETURN_PATH`
   - `WEBHOOK_PATH`
 

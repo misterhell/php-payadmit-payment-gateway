@@ -17,6 +17,10 @@ $successReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
     (string)($config['SUCCESS_RETURN_PATH'] ?? '/site/dir-success/')
 );
+$pendingReturnUrl = build_absolute_url(
+    (string)($config['BASE_URL'] ?? ''),
+    (string)($config['PENDING_RETURN_PATH'] ?? '/site/dir-success/?result=pending')
+);
 $declineReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
     (string)($config['DECLINE_RETURN_PATH'] ?? '/site/dir-success/?result=decline')
@@ -28,6 +32,9 @@ $webhookUrl = build_absolute_url(
 $amount = resolve_amount($_POST['amount'] ?? null, (float)($config['PAYMENT_AMOUNT'] ?? 10.00));
 $currency = resolve_currency($_POST['currency'] ?? null, (string)($config['PAYMENT_CURRENCY'] ?? 'EUR'));
 $customerEmail = resolve_email($_POST['customer_email'] ?? null, (string)($config['CUSTOMER_EMAIL'] ?? 'customer@example.com'));
+$forwardedQueryParams = collect_forwarded_query_params();
+$successReturnUrl = append_query_params_to_url($successReturnUrl, $forwardedQueryParams);
+$returnUrl = $successReturnUrl;
 
 $payload = [
     'referenceId' => $referenceId,
@@ -39,6 +46,8 @@ $payload = [
         'email' => $customerEmail,
         'ip' => get_client_ip(),
     ],
+    'returnUrl' => $returnUrl,
+    'pendingReturnUrl' => $pendingReturnUrl,
     'successReturnUrl' => $successReturnUrl,
     'declineReturnUrl' => $declineReturnUrl,
     'webhookUrl' => $webhookUrl,
@@ -46,6 +55,7 @@ $payload = [
 
 log_event($config, 'payment_create_request', [
     'referenceId' => $referenceId,
+    'forwardedSuccessQuery' => $forwardedQueryParams,
     'payload' => $payload,
 ]);
 
@@ -101,8 +111,8 @@ header('Content-Type: text/html; charset=utf-8');
 <body>
 <div class="box">
     <h1>Failed to create payment</h1>
-    <p>Check your settings in <code>config/variables.php</code> and logs in <code>logs/payadmit.log</code>.</p>
-    <p>Reference ID: <strong><?= htmlspecialchars($referenceId, ENT_QUOTES, 'UTF-8') ?></strong></p>
+    <!-- <p>Check your settings in <code>config/variables.php</code> and logs in <code>logs/payadmit.log</code>.</p> -->
+    <!-- <p>Reference ID: <strong><?= htmlspecialchars($referenceId, ENT_QUOTES, 'UTF-8') ?></strong></p> -->
     <p><a href="<?= htmlspecialchars((string)($config['LANDING_RETURN_PATH'] ?? '/site/dir1/'), ENT_QUOTES, 'UTF-8') ?>">Back to landing page</a></p>
 </div>
 </body>
@@ -177,4 +187,95 @@ function resolve_email(mixed $postEmail, string $default): string
     }
 
     return $default;
+}
+
+function collect_forwarded_query_params(): array
+{
+    $params = [];
+
+    // Allow query params passed directly to create-payment endpoint.
+    foreach ($_GET as $key => $value) {
+        if (is_array($value)) {
+            continue;
+        }
+        add_forward_param($params, (string)$key, $value);
+    }
+
+    // Preferred way: website forwards original page query as forward_query[key]=value.
+    $forwardFromPost = $_POST['forward_query'] ?? null;
+    if (is_array($forwardFromPost)) {
+        foreach ($forwardFromPost as $key => $value) {
+            if (is_array($value)) {
+                continue;
+            }
+            add_forward_param($params, (string)$key, $value);
+        }
+    } elseif (is_string($forwardFromPost) && $forwardFromPost !== '') {
+        $parsed = [];
+        parse_str($forwardFromPost, $parsed);
+        foreach ($parsed as $key => $value) {
+            if (is_array($value)) {
+                continue;
+            }
+            add_forward_param($params, (string)$key, $value);
+        }
+    }
+
+    return $params;
+}
+
+function add_forward_param(array &$params, string $key, mixed $value): void
+{
+    $key = trim($key);
+    if ($key === '' || strlen($key) > 64) {
+        return;
+    }
+
+    // Keep query keys predictable and safe.
+    if (preg_match('/^[A-Za-z0-9_.-]+$/', $key) !== 1) {
+        return;
+    }
+
+    if (!is_scalar($value) && $value !== null) {
+        return;
+    }
+
+    $stringValue = trim((string)($value ?? ''));
+    if ($stringValue === '') {
+        return;
+    }
+
+    $params[$key] = substr($stringValue, 0, 512);
+}
+
+function append_query_params_to_url(string $url, array $params): string
+{
+    if ($params === []) {
+        return $url;
+    }
+
+    $parts = parse_url($url);
+    if (!is_array($parts)) {
+        return $url;
+    }
+
+    $existing = [];
+    if (isset($parts['query']) && is_string($parts['query'])) {
+        parse_str($parts['query'], $existing);
+    }
+
+    // Existing success URL params win to avoid accidental override.
+    $merged = $existing + $params;
+    $query = http_build_query($merged, '', '&', PHP_QUERY_RFC3986);
+
+    $scheme = isset($parts['scheme']) ? $parts['scheme'] . '://' : '';
+    $host = $parts['host'] ?? '';
+    $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+    $user = $parts['user'] ?? '';
+    $pass = isset($parts['pass']) ? ':' . $parts['pass'] : '';
+    $auth = $user !== '' ? $user . $pass . '@' : '';
+    $path = $parts['path'] ?? '';
+    $fragment = isset($parts['fragment']) ? '#' . $parts['fragment'] : '';
+
+    return $scheme . $auth . $host . $port . $path . ($query !== '' ? '?' . $query : '') . $fragment;
 }

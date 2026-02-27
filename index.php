@@ -5,6 +5,7 @@ $config = require __DIR__ . '/payadmit/config/variables.php';
 $amount = number_format((float)($config['PAYMENT_AMOUNT'] ?? 0), 2, '.', '');
 $currency = (string)($config['PAYMENT_CURRENCY'] ?? 'EUR');
 $createPaymentPath = (string)($config['CREATE_PAYMENT_PATH'] ?? '/payadmit/create-payment.php');
+$forwardQuery = collect_safe_query_params($_GET);
 ?>
 <!doctype html>
 <html lang="en">
@@ -56,8 +57,37 @@ $createPaymentPath = (string)($config['CREATE_PAYMENT_PATH'] ?? '/payadmit/creat
         <strong>Amount:</strong> <?= htmlspecialchars($amount . ' ' . $currency, ENT_QUOTES, 'UTF-8') ?>
     </div>
     <form action="<?= htmlspecialchars($createPaymentPath, ENT_QUOTES, 'UTF-8') ?>" method="post">
+        <?php foreach ($forwardQuery as $key => $value): ?>
+            <input type="hidden" name="forward_query[<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>]" value="<?= htmlspecialchars($value, ENT_QUOTES, 'UTF-8') ?>">
+        <?php endforeach; ?>
         <button type="submit">Pay Now</button>
     </form>
 </div>
 </body>
 </html>
+<?php
+
+function collect_safe_query_params(array $query): array
+{
+    $safe = [];
+
+    foreach ($query as $key => $value) {
+        if (!is_string($key) || !is_scalar($value)) {
+            continue;
+        }
+
+        $trimmedKey = trim($key);
+        if ($trimmedKey === '' || preg_match('/^[A-Za-z0-9_.-]+$/', $trimmedKey) !== 1) {
+            continue;
+        }
+
+        $trimmedValue = trim((string)$value);
+        if ($trimmedValue === '') {
+            continue;
+        }
+
+        $safe[$trimmedKey] = $trimmedValue;
+    }
+
+    return $safe;
+}

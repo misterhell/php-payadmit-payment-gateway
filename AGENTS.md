@@ -5,12 +5,13 @@
 This repository contains a copy-ready PayAdmit module for redirect payments.
 
 Main flow:
-1. Site form posts to `payadmit/create-payment.php` (optional overrides: `amount`, `currency`, `customer_email`).
+1. Site form posts to `payadmit/create-payment.php` (optional overrides: `amount`, `currency`, `customer_email`; optional `forward_query[...]` for URL param forwarding).
 2. `create-payment.php` creates a `DEPOSIT` payment via PayAdmit API.
 3. User is redirected to `result.redirectUrl`.
-4. User is returned to configured success/decline pages (default success: `/site/dir-success/`).
-5. PayAdmit callback is accepted by `payadmit/webhook.php`.
-6. Events are logged in JSONL format to `payadmit/logs/payadmit.log`.
+4. User is returned to configured success/decline pages (default success: `/site/dir-success/`), with forwarded query params attached to success URL.
+5. Request payload includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, and `declineReturnUrl`; `returnUrl` mirrors `successReturnUrl`.
+6. PayAdmit callback is accepted by `payadmit/webhook.php`.
+7. Events are logged in JSONL format to `payadmit/logs/payadmit.log`.
 
 ## Stack and Constraints
 

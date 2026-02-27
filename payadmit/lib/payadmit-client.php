@@ -54,7 +54,6 @@ function create_payadmit_payment(array $config, array $payload): array
     $rawResponse = curl_exec($ch);
     $curlError = curl_error($ch);
     $statusCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    curl_close($ch);
 
     $decodedBody = null;
     if (is_string($rawResponse) && $rawResponse !== '') {
