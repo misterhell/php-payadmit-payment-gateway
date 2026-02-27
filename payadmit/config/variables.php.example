@@ -1,0 +1,31 @@
+<?php
+declare(strict_types=1);
+
+return [
+    // PayAdmit API settings.
+    'PAYADMIT_API_KEY' => getenv('PAYADMIT_API_KEY') ?: 'replace-with-your-payadmit-api-key',
+    'PAYADMIT_API_BASE' => 'https://app-demo.payadmit.com/api/v1/payments',
+
+    // Fixed payment settings for the landing button.
+    'PAYMENT_METHOD' => 'BASIC_CARD',
+    'PAYMENT_AMOUNT' => 10.00,
+    'PAYMENT_CURRENCY' => 'PLN',
+    'CUSTOMER_EMAIL' => 'customer@example.com',
+
+    // Public base URL (scheme + host) of your app.
+    'BASE_URL' => 'https://your-domain.example',
+
+    // Paths for a site deployed under subdirectories.
+    // Example structure:
+    // - Landing page: /site/dir1/index.php
+    // - Success page: /site/dir-success/
+    // - PayAdmit module: /site/payadmit/
+    'CREATE_PAYMENT_PATH' => '/site/payadmit/create-payment.php',
+    'LANDING_RETURN_PATH' => '/site/dir1/',
+    'SUCCESS_RETURN_PATH' => '/site/dir-success/',
+    'DECLINE_RETURN_PATH' => '/site/dir-success/?result=decline',
+    'WEBHOOK_PATH' => '/site/payadmit/webhook.php',
+
+    // Log file path.
+    'LOG_PATH' => __DIR__ . '/../logs/payadmit.log',
+];
