@@ -1,0 +1,11 @@
+{
+    "name": "max/payadmit-php",
+    "description": "PayAdmit PHP module test suite",
+    "type": "project",
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "scripts": {
+        "test": "phpunit"
+    }
+}

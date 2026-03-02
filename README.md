@@ -130,6 +130,20 @@ location ~* ^/site/payadmit/.*\.(log|env)$ {
 php -S 127.0.0.1:8080
 ```
 
+## Run tests
+
+Install test dependencies:
+
+```bash
+composer install
+```
+
+Run the suite:
+
+```bash
+composer test
+```
+
 ## Logs
 
 - `payment-YYYY-MM-DD.log`

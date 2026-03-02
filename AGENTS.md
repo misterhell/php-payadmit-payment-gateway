@@ -19,7 +19,8 @@ Main flow:
 ## Stack and Constraints
 
 - PHP without frameworks.
-- No Composer dependencies.
+- No runtime Composer dependencies.
+- Dev dependency allowed: PHPUnit for tests.
 - HTTP client: native cURL.
 - Config storage: `payadmit/config/variables.php`.
 - Target deployment: Nginx with project living in subdirectories.
