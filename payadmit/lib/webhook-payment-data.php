@@ -3,14 +3,27 @@ declare(strict_types=1);
 
 final class WebhookPaymentData
 {
+    public ?string $id;
+    public ?string $referenceId;
+    public ?string $state;
+    public ?string $paymentType;
+    public array $trackingParams;
+    public array $payload;
+
     public function __construct(
-        public readonly ?string $id,
-        public readonly ?string $referenceId,
-        public readonly ?string $state,
-        public readonly ?string $paymentType,
-        public readonly array $trackingParams,
-        public readonly array $payload,
+        ?string $id,
+        ?string $referenceId,
+        ?string $state,
+        ?string $paymentType,
+        array $trackingParams,
+        array $payload
     ) {
+        $this->id = $id;
+        $this->referenceId = $referenceId;
+        $this->state = $state;
+        $this->paymentType = $paymentType;
+        $this->trackingParams = $trackingParams;
+        $this->payload = $payload;
     }
 
     public static function fromPayload(array $payload, array $trackingParams = []): self

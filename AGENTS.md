@@ -21,6 +21,7 @@ Main flow:
 ## Stack and Constraints
 
 - PHP without frameworks.
+- Runtime target: PHP 8.0+.
 - No runtime Composer dependencies.
 - Dev dependency allowed: PHPUnit for tests.
 - HTTP client: native cURL.
