@@ -14,19 +14,38 @@ return [
 
     // Public base URL (scheme + host) of your app.
     'BASE_URL' => 'https://your-domain.example',
+    'SITE_BASE_PATH' => '/site',
 
     // Paths for a site deployed under subdirectories.
-    // Example structure:
-    // - Landing page: /site/dir1/index.php
+    // Non-absolute paths below are resolved as:
+    // BASE_URL + SITE_BASE_PATH + PATH
+    // Example with SITE_BASE_PATH='/site':
+    // - Landing page: /site/dir1/
     // - Success page: /site/dir-success/
     // - PayAdmit module: /site/payadmit/
-    'CREATE_PAYMENT_PATH' => '/site/payadmit/create-payment.php',
-    'LANDING_RETURN_PATH' => '/site/dir1/',
-    'SUCCESS_RETURN_PATH' => '/site/dir-success/',
-    'PENDING_RETURN_PATH' => '/site/dir-success/?result=pending',
-    'DECLINE_RETURN_PATH' => '/site/dir-success/?result=decline',
-    'WEBHOOK_PATH' => '/site/payadmit/webhook.php',
+    'CREATE_PAYMENT_PATH' => '/payadmit/create-payment.php',
+    'LANDING_RETURN_PATH' => '/dir1/',
+    'SUCCESS_RETURN_PATH' => '/dir-success/',
+    'PENDING_RETURN_PATH' => '/dir-success/?result=pending',
+    'DECLINE_RETURN_PATH' => '/dir-success/?result=decline',
+    'WEBHOOK_PATH' => '/payadmit/webhook.php',
 
-    // Log file path.
+    // Allowed URL/query params to persist and attach to webhook log context.
+    'FORWARDED_PARAM_KEYS' => [
+        'click_id',
+        'sub1',
+        'sub2',
+        'sub3',
+        'sub4',
+        'sub5',
+    ],
+
+    // Log file paths.
     'LOG_PATH' => __DIR__ . '/../logs/payadmit.log',
+    'PAYMENT_LOG_PATH' => __DIR__ . '/../logs/payment.log',
+    'WEBHOOK_LOG_PATH' => __DIR__ . '/../logs/webhook.log',
+    'ERROR_LOG_PATH' => __DIR__ . '/../logs/error.log',
+
+    // Local store for tracking params by referenceId.
+    'TRACKING_STORE_DIR' => __DIR__ . '/../storage/tracking',
 ];

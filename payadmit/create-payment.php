@@ -4,6 +4,10 @@ declare(strict_types=1);
 $config = require __DIR__ . '/config/variables.php';
 require_once __DIR__ . '/lib/logger.php';
 require_once __DIR__ . '/lib/payadmit-client.php';
+require_once __DIR__ . '/lib/tracking-store.php';
+
+$paymentLogConfig = with_log_path($config, 'PAYMENT_LOG_PATH');
+$errorLogConfig = with_log_path($config, 'ERROR_LOG_PATH');
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(405);
@@ -15,26 +19,31 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
 $referenceId = sprintf('landing_%s_%s', gmdate('Ymd_His'), bin2hex(random_bytes(3)));
 $successReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
+    (string)($config['SITE_BASE_PATH'] ?? ''),
     (string)($config['SUCCESS_RETURN_PATH'] ?? '/site/dir-success/')
 );
 $pendingReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
+    (string)($config['SITE_BASE_PATH'] ?? ''),
     (string)($config['PENDING_RETURN_PATH'] ?? '/site/dir-success/?result=pending')
 );
 $declineReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
+    (string)($config['SITE_BASE_PATH'] ?? ''),
     (string)($config['DECLINE_RETURN_PATH'] ?? '/site/dir-success/?result=decline')
 );
 $webhookUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
-    (string)($config['WEBHOOK_PATH'] ?? '/site/payadmit/webhook.php')
+    (string)($config['SITE_BASE_PATH'] ?? ''),
+    (string)($config['WEBHOOK_PATH'] ?? 'payadmit/webhook.php')
 );
 $amount = resolve_amount($_POST['amount'] ?? null, (float)($config['PAYMENT_AMOUNT'] ?? 10.00));
 $currency = resolve_currency($_POST['currency'] ?? null, (string)($config['PAYMENT_CURRENCY'] ?? 'EUR'));
 $customerEmail = resolve_email($_POST['customer_email'] ?? null, (string)($config['CUSTOMER_EMAIL'] ?? 'customer@example.com'));
-$forwardedQueryParams = collect_forwarded_query_params();
+$forwardedQueryParams = collect_forwarded_query_params($config);
 $successReturnUrl = append_query_params_to_url($successReturnUrl, $forwardedQueryParams);
 $returnUrl = $successReturnUrl;
+store_tracking_context($config, $referenceId, $forwardedQueryParams);
 
 $payload = [
     'referenceId' => $referenceId,
@@ -53,7 +62,7 @@ $payload = [
     'webhookUrl' => $webhookUrl,
 ];
 
-log_event($config, 'payment_create_request', [
+log_event($paymentLogConfig, 'payment_create_request', [
     'referenceId' => $referenceId,
     'forwardedSuccessQuery' => $forwardedQueryParams,
     'payload' => $payload,
@@ -61,7 +70,7 @@ log_event($config, 'payment_create_request', [
 
 $response = create_payadmit_payment($config, $payload);
 
-log_event($config, 'payment_create_response', [
+log_event($paymentLogConfig, 'payment_create_response', [
     'referenceId' => $referenceId,
     'statusCode' => $response['status_code'] ?? 0,
     'body' => $response['body'] ?? null,
@@ -78,7 +87,7 @@ if (is_array($response['body'] ?? null)) {
 }
 
 if (($response['status_code'] ?? 0) === 200 && is_string($redirectUrl)) {
-    log_event($config, 'payment_redirect', [
+    log_event($paymentLogConfig, 'payment_redirect', [
         'referenceId' => $referenceId,
         'redirectUrl' => $redirectUrl,
     ]);
@@ -87,7 +96,7 @@ if (($response['status_code'] ?? 0) === 200 && is_string($redirectUrl)) {
     exit;
 }
 
-log_event($config, 'payment_create_error', [
+log_event($errorLogConfig, 'payment_create_error', [
     'referenceId' => $referenceId,
     'statusCode' => $response['status_code'] ?? 0,
     'error' => $response['error'] ?? 'Missing redirectUrl or invalid response',
@@ -119,7 +128,7 @@ header('Content-Type: text/html; charset=utf-8');
 </html>
 <?php
 
-function build_absolute_url(string $baseUrl, string $path): string
+function build_absolute_url(string $baseUrl, string $siteBasePath, string $path): string
 {
     if (preg_match('#^https?://#i', $path) === 1) {
         return $path;
@@ -127,11 +136,41 @@ function build_absolute_url(string $baseUrl, string $path): string
 
     $baseUrl = rtrim($baseUrl, '/');
     if ($baseUrl === '') {
-        return $path;
+        return build_site_path($siteBasePath, $path);
+    }
+
+    return $baseUrl . build_site_path($siteBasePath, $path);
+}
+
+function build_site_path(string $siteBasePath, string $path): string
+{
+    $siteBasePath = normalize_site_base_path($siteBasePath);
+    $path = trim($path);
+
+    if ($path === '') {
+        return $siteBasePath !== '' ? $siteBasePath : '/';
+    }
+
+    if ($path[0] === '?' || $path[0] === '#') {
+        return ($siteBasePath !== '' ? $siteBasePath : '/') . $path;
     }
 
     $path = '/' . ltrim($path, '/');
-    return $baseUrl . $path;
+    if ($siteBasePath !== '' && ($path === $siteBasePath || str_starts_with($path, $siteBasePath . '/'))) {
+        return $path;
+    }
+
+    return ($siteBasePath !== '' ? $siteBasePath : '') . $path;
+}
+
+function normalize_site_base_path(string $siteBasePath): string
+{
+    $siteBasePath = trim($siteBasePath);
+    if ($siteBasePath === '' || $siteBasePath === '/') {
+        return '';
+    }
+
+    return '/' . trim($siteBasePath, '/');
 }
 
 function get_client_ip(): string
@@ -189,16 +228,20 @@ function resolve_email(mixed $postEmail, string $default): string
     return $default;
 }
 
-function collect_forwarded_query_params(): array
+function collect_forwarded_query_params(array $config): array
 {
     $params = [];
+    $allowedKeys = get_allowed_forward_param_keys($config);
+    if ($allowedKeys === []) {
+        return $params;
+    }
 
     // Allow query params passed directly to create-payment endpoint.
     foreach ($_GET as $key => $value) {
         if (is_array($value)) {
             continue;
         }
-        add_forward_param($params, (string)$key, $value);
+        add_forward_param($params, (string)$key, $value, $allowedKeys);
     }
 
     // Preferred way: website forwards original page query as forward_query[key]=value.
@@ -208,7 +251,7 @@ function collect_forwarded_query_params(): array
             if (is_array($value)) {
                 continue;
             }
-            add_forward_param($params, (string)$key, $value);
+            add_forward_param($params, (string)$key, $value, $allowedKeys);
         }
     } elseif (is_string($forwardFromPost) && $forwardFromPost !== '') {
         $parsed = [];
@@ -217,14 +260,38 @@ function collect_forwarded_query_params(): array
             if (is_array($value)) {
                 continue;
             }
-            add_forward_param($params, (string)$key, $value);
+            add_forward_param($params, (string)$key, $value, $allowedKeys);
         }
     }
 
     return $params;
 }
 
-function add_forward_param(array &$params, string $key, mixed $value): void
+function get_allowed_forward_param_keys(array $config): array
+{
+    $keys = $config['FORWARDED_PARAM_KEYS'] ?? [];
+    if (!is_array($keys)) {
+        return [];
+    }
+
+    $allowed = [];
+    foreach ($keys as $key) {
+        if (!is_string($key)) {
+            continue;
+        }
+
+        $normalized = trim($key);
+        if ($normalized === '' || preg_match('/^[A-Za-z0-9_.-]+$/', $normalized) !== 1) {
+            continue;
+        }
+
+        $allowed[$normalized] = true;
+    }
+
+    return $allowed;
+}
+
+function add_forward_param(array &$params, string $key, mixed $value, array $allowedKeys): void
 {
     $key = trim($key);
     if ($key === '' || strlen($key) > 64) {
@@ -233,6 +300,10 @@ function add_forward_param(array &$params, string $key, mixed $value): void
 
     // Keep query keys predictable and safe.
     if (preg_match('/^[A-Za-z0-9_.-]+$/', $key) !== 1) {
+        return;
+    }
+
+    if (!isset($allowedKeys[$key])) {
         return;
     }
 

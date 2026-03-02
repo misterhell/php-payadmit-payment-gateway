@@ -10,7 +10,7 @@ Primary flow:
 - after payment, customer is redirected to `/site/dir-success/` (configurable), with forwarded website query params;
 - payload now includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, `declineReturnUrl` (`returnUrl` is set equal to `successReturnUrl`);
 - webhook callbacks are accepted by `payadmit/webhook.php`;
-- all events are written to `payadmit/logs/payadmit.log`.
+- events are written to separate daily log files.
 
 ## What to copy to production
 
@@ -38,6 +38,7 @@ Optional form fields supported by `create-payment.php`:
 If omitted or invalid, values from `payadmit/config/variables.php` are used.
 
 To forward all current page query params to the success redirect URL, add hidden `forward_query[...]` inputs.
+Only params listed in `FORWARDED_PARAM_KEYS` are persisted and later attached to webhook log events.
 
 PHP page example:
 
@@ -69,8 +70,11 @@ Plain HTML + JS example:
 - `payadmit/webhook.php` - callback receiver and logger.
 - `payadmit/config/variables.php` - all runtime settings.
 - `payadmit/lib/logger.php` - JSONL logger with redaction.
+- `payadmit/lib/tracking-store.php` - local tracking param store by `referenceId`.
 - `payadmit/lib/payadmit-client.php` - cURL HTTP client.
-- `payadmit/logs/payadmit.log` - runtime event log.
+- `payadmit/logs/payment-YYYY-MM-DD.log` - daily payment log.
+- `payadmit/logs/webhook-YYYY-MM-DD.log` - daily webhook-only log.
+- `payadmit/logs/error-YYYY-MM-DD.log` - daily error log.
 
 ## Required config
 
@@ -78,6 +82,7 @@ Open `payadmit/config/variables.php` and set:
 
 - `PAYADMIT_API_KEY`
 - `BASE_URL` (only scheme + host, e.g. `https://example.com`)
+- `SITE_BASE_PATH` (site prefix, e.g. `/site`, or empty string for domain root)
 - path settings for your site structure:
   - `CREATE_PAYMENT_PATH`
   - `LANDING_RETURN_PATH`
@@ -85,12 +90,26 @@ Open `payadmit/config/variables.php` and set:
   - `PENDING_RETURN_PATH`
   - `DECLINE_RETURN_PATH`
   - `WEBHOOK_PATH`
+  - `FORWARDED_PARAM_KEYS`
+  - `PAYMENT_LOG_PATH`
+  - `WEBHOOK_LOG_PATH`
+  - `ERROR_LOG_PATH`
 
 Current defaults are prepared for:
 
-- landing page: `/site/dir1/`
-- success page: `/site/dir-success/`
-- module path: `/site/payadmit/`
+- domain root deployment when `SITE_BASE_PATH=''`
+- subdirectory deployment by changing only `SITE_BASE_PATH`
+
+Path resolution rule:
+- absolute URL like `https://...` is used as-is
+- non-absolute path like `/payadmit/webhook.php` becomes:
+  - `BASE_URL + SITE_BASE_PATH + /payadmit/webhook.php`
+
+Example:
+- `BASE_URL = https://example.com`
+- `SITE_BASE_PATH = /site`
+- `WEBHOOK_PATH = /payadmit/webhook.php`
+- final webhook URL = `https://example.com/site/payadmit/webhook.php`
 
 ## Nginx security (no .htaccess)
 
@@ -111,13 +130,18 @@ location ~* ^/site/payadmit/.*\.(log|env)$ {
 php -S 127.0.0.1:8080
 ```
 
-## Logged events
+## Logs
 
-- `payment_create_request`
-- `payment_create_response`
-- `payment_redirect`
-- `payment_create_error`
-- `webhook_received`
-- `webhook_invalid_json`
+- `payment-YYYY-MM-DD.log`
+  - `payment_create_request`
+  - `payment_create_response`
+  - `payment_redirect`
+- `webhook-YYYY-MM-DD.log`
+  - `webhook_received`
+  - `webhook_invalid_json`
+  - `webhook_non_post`
+- `error-YYYY-MM-DD.log`
+  - `payment_create_error`
 
 Sensitive fields (keys, tokens, card data) are redacted automatically.
+Selected tracking params such as `click_id` are stored locally by `referenceId` and attached to webhook log entries as `trackingParams`.

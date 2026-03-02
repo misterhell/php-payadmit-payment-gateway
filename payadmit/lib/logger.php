@@ -3,7 +3,8 @@ declare(strict_types=1);
 
 function log_event(array $config, string $event, array $data = []): void
 {
-    $logPath = (string)($config['LOG_PATH'] ?? (__DIR__ . '/../logs/payadmit.log'));
+    $baseLogPath = (string)($config['LOG_PATH'] ?? (__DIR__ . '/../logs/payadmit.log'));
+    $logPath = resolve_daily_log_path($baseLogPath);
     $logDir = dirname($logPath);
 
     if (!is_dir($logDir)) {
@@ -25,6 +26,31 @@ function log_event(array $config, string $event, array $data = []): void
     }
 
     file_put_contents($logPath, $json . PHP_EOL, FILE_APPEND | LOCK_EX);
+}
+
+function with_log_path(array $config, string $pathKey): array
+{
+    $path = (string)($config[$pathKey] ?? '');
+    if ($path === '') {
+        return $config;
+    }
+
+    $updated = $config;
+    $updated['LOG_PATH'] = $path;
+
+    return $updated;
+}
+
+function resolve_daily_log_path(string $baseLogPath): string
+{
+    $dateSuffix = gmdate('Y-m-d');
+    $pathInfo = pathinfo($baseLogPath);
+
+    $dir = $pathInfo['dirname'] ?? '.';
+    $filename = $pathInfo['filename'] ?? 'payadmit';
+    $extension = isset($pathInfo['extension']) ? '.' . $pathInfo['extension'] : '';
+
+    return $dir . '/' . $filename . '-' . $dateSuffix . $extension;
 }
 
 function sanitize_for_log(mixed $value): mixed
