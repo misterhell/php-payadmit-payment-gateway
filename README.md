@@ -10,6 +10,7 @@ Primary flow:
 - after payment, customer is redirected to `/site/dir-success/` (configurable), with forwarded website query params;
 - payload now includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, `declineReturnUrl` (`returnUrl` is set equal to `successReturnUrl`);
 - webhook callbacks are accepted by `payadmit/webhook.php`;
+- successful `COMPLETED` deposit webhooks can send a conversion postback to Binom-compatible URLs using `click_id`;
 - events are written to separate daily log files.
 
 ## What to copy to production
@@ -70,7 +71,10 @@ Plain HTML + JS example:
 - `payadmit/webhook.php` - callback receiver and logger.
 - `payadmit/config/variables.php` - all runtime settings.
 - `payadmit/lib/logger.php` - JSONL logger with redaction.
+- `payadmit/lib/postback-sender.php` - conversion postback sender with retry delays `1, 2, 5`.
+- `payadmit/lib/postback-store.php` - simple duplicate protection for postbacks.
 - `payadmit/lib/tracking-store.php` - local tracking param store by `referenceId`.
+- `payadmit/lib/webhook-payment-data.php` - typed webhook data wrapper.
 - `payadmit/lib/payadmit-client.php` - cURL HTTP client.
 - `payadmit/logs/payment-YYYY-MM-DD.log` - daily payment log.
 - `payadmit/logs/webhook-YYYY-MM-DD.log` - daily webhook-only log.
@@ -94,6 +98,13 @@ Open `payadmit/config/variables.php` and set:
   - `PAYMENT_LOG_PATH`
   - `WEBHOOK_LOG_PATH`
   - `ERROR_LOG_PATH`
+  - `POSTBACK_ENABLED`
+  - `POSTBACK_URL_TEMPLATE`
+  - `POSTBACK_CLICK_ID_KEY`
+  - `POSTBACK_SUCCESS_STATES`
+  - `POSTBACK_RETRY_DELAYS`
+  - `POSTBACK_TIMEOUT_SECONDS`
+  - `POSTBACK_STORE_DIR`
 
 Current defaults are prepared for:
 
@@ -159,3 +170,27 @@ composer test
 
 Sensitive fields (keys, tokens, card data) are redacted automatically.
 Selected tracking params such as `click_id` are stored locally by `referenceId` and attached to webhook log entries as `trackingParams`.
+
+## Conversion postback
+
+For successful deposit webhooks, the module can send a POST request to a Binom-compatible URL template.
+By default, `clickid` is read from the webhook query string first, then from stored tracking params, then from the webhook payload.
+
+Default template:
+
+```text
+http://desobest.com/c57vl5k.php?cnv_id={clickid}&payout=35&cnv_status=sale
+```
+
+Default behavior:
+
+- postback is sent only when webhook state is `COMPLETED` and payment type is `DEPOSIT`
+- `clickid` is taken from webhook query params by default and can also fall back to stored tracking params or webhook payload
+- one immediate request is made, then retries use delays `1`, `2`, and `5` seconds
+- after a successful postback, the module stores the `referenceId`/payment identity locally and skips duplicates
+
+Additional webhook log events:
+
+- `webhook_postback_sent`
+- `webhook_postback_failed`
+- `webhook_postback_skipped`

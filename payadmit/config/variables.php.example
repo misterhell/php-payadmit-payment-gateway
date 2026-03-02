@@ -48,4 +48,13 @@ return [
 
     // Local store for tracking params by referenceId.
     'TRACKING_STORE_DIR' => __DIR__ . '/../storage/tracking',
+
+    // Conversion postback settings for successful deposits.
+    'POSTBACK_ENABLED' => true,
+    'POSTBACK_URL_TEMPLATE' => 'https://906a-49-12-228-225.ngrok-free.app/test-postback.php?cnv_id={clickid}&payout=30&cnv_status=sale',
+    'POSTBACK_CLICK_ID_KEY' => 'clickid',
+    'POSTBACK_SUCCESS_STATES' => ['COMPLETED'],
+    'POSTBACK_RETRY_DELAYS' => [1, 2, 5],
+    'POSTBACK_TIMEOUT_SECONDS' => 10,
+    'POSTBACK_STORE_DIR' => __DIR__ . '/../storage/postbacks',
 ];

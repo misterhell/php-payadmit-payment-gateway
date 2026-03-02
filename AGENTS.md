@@ -15,6 +15,8 @@ Main flow:
 8. Webhook events are logged separately to daily files under `payadmit/logs/` (for example `webhook-2026-03-02.log`).
 9. Errors are logged separately to daily files under `payadmit/logs/` (for example `error-2026-03-02.log`).
 10. Whitelisted tracking params such as `click_id` are stored locally by `referenceId` and attached to webhook log entries.
+11. Successful `COMPLETED` `DEPOSIT` webhooks may trigger a configurable postback request, with simple retries and duplicate protection.
+12. `test-postback.php` is a receive-only test endpoint for validating incoming postback requests and logging their contents.
 
 ## Stack and Constraints
 
@@ -32,7 +34,11 @@ Main flow:
 - `payadmit/webhook.php`: accepts callback payload and logs it.
 - `payadmit/lib/payadmit-client.php`: cURL request wrapper for create payment.
 - `payadmit/lib/logger.php`: JSONL logger with sensitive field redaction.
+- `payadmit/lib/postback-sender.php`: sends configurable conversion postbacks with retry delays.
+- `payadmit/lib/postback-store.php`: stores postback delivery markers to avoid duplicate conversions.
 - `payadmit/lib/tracking-store.php`: persists whitelisted tracking params for webhook enrichment.
+- `payadmit/lib/webhook-payment-data.php`: typed webhook wrapper used by postback flow.
+- `test-postback.php`: local/manual receiver for testing incoming postbacks without forwarding them anywhere else.
 - `payadmit/config/variables.php`: all environment-specific values.
 - `payadmit/config/variables.php.example`: clean template for environment setup.
 
@@ -44,6 +50,9 @@ Main flow:
 - `SITE_BASE_PATH` is the single prefix for subdirectory deployment.
 - Non-absolute configured paths are resolved as `BASE_URL + SITE_BASE_PATH + PATH` unless they are already absolute URLs.
 - `FORWARDED_PARAM_KEYS` is the source of truth for which incoming params are persisted and attached to webhook events.
+- `POSTBACK_URL_TEMPLATE` is the source of truth for the conversion endpoint; default click ID handling expects `{clickid}` and reads it from webhook query params first.
+- `POSTBACK_STORE_DIR` must stay writable by PHP so duplicate postbacks can be suppressed.
+- `test-postback.php` writes to `payadmit/logs/test-postback-YYYY-MM-DD.log` and should only be used as a temporary test receiver.
 
 ## Security Rules
 
@@ -79,3 +88,5 @@ php -S 127.0.0.1:8080
 3. Complete payment and verify redirect to `/site/dir-success/`.
 4. Send a POST to `payadmit/webhook.php` and verify log entry.
 5. Validate that the current daily log file in `payadmit/logs/` contains expected events.
+6. For a successful webhook with `click_id`, verify `webhook_postback_sent` or `webhook_postback_failed` is written.
+7. If testing postback delivery manually, point the template to `test-postback.php` and verify `test-postback-YYYY-MM-DD.log`.

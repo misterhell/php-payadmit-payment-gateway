@@ -3,8 +3,13 @@ declare(strict_types=1);
 
 $config = require __DIR__ . '/config/variables.php';
 require_once __DIR__ . '/lib/logger.php';
+require_once __DIR__ . '/lib/postback-sender.php';
+require_once __DIR__ . '/lib/postback-store.php';
 require_once __DIR__ . '/lib/tracking-store.php';
-$webhookLogConfig = build_webhook_log_config($config);
+require_once __DIR__ . '/lib/webhook-payment-data.php';
+require_once __DIR__ . '/lib/webhook-utils.php';
+$webhookLogConfig = with_log_path($config, 'WEBHOOK_LOG_PATH');
+$errorLogConfig = with_log_path($config, 'ERROR_LOG_PATH');
 
 header('Content-Type: application/json; charset=utf-8');
 
@@ -36,37 +41,23 @@ if (!is_array($decodedBody) || json_last_error() !== JSON_ERROR_NONE) {
     exit;
 }
 
-$normalized = [
-    'id' => pick_nested_value($decodedBody, [['id'], ['result', 'id'], ['data', 'id']]),
-    'referenceId' => pick_nested_value($decodedBody, [['referenceId'], ['result', 'referenceId'], ['data', 'referenceId']]),
-    'state' => pick_nested_value($decodedBody, [['state'], ['status'], ['result', 'state'], ['data', 'state']]),
-    'paymentType' => pick_nested_value($decodedBody, [['paymentType'], ['result', 'paymentType'], ['data', 'paymentType']]),
-];
-$trackingParams = load_tracking_context($config, is_string($normalized['referenceId'] ?? null) ? $normalized['referenceId'] : null);
+$referenceId = pick_nested_value($decodedBody, [['referenceId'], ['result', 'referenceId'], ['data', 'referenceId']]);
+$trackingParams = load_tracking_context($config, is_string($referenceId) ? $referenceId : null);
+$trackingParams = array_merge($trackingParams, collect_query_tracking_params($_GET));
+$paymentData = WebhookPaymentData::fromPayload($decodedBody, $trackingParams);
 
 log_event($webhookLogConfig, 'webhook_received', [
     'ip' => get_client_ip(),
     'headers' => collect_headers(),
-    'normalized' => $normalized,
-    'trackingParams' => $trackingParams,
+    'normalized' => $paymentData->normalized(),
+    'trackingParams' => $paymentData->trackingParams,
     'payload' => $decodedBody,
 ]);
 
+process_conversion_postback($config, $webhookLogConfig, $errorLogConfig, $paymentData);
+
 http_response_code(200);
 echo json_encode(['ok' => true], JSON_UNESCAPED_SLASHES);
-
-function build_webhook_log_config(array $config): array
-{
-    $webhookLogPath = (string)($config['WEBHOOK_LOG_PATH'] ?? '');
-    if ($webhookLogPath === '') {
-        return $config;
-    }
-
-    $webhookConfig = $config;
-    $webhookConfig['LOG_PATH'] = $webhookLogPath;
-
-    return $webhookConfig;
-}
 
 function collect_headers(): array
 {
@@ -127,4 +118,99 @@ function get_client_ip(): string
     }
 
     return (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+}
+
+function process_conversion_postback(array $config, array $webhookLogConfig, array $errorLogConfig, WebhookPaymentData $paymentData): void
+{
+    if (!is_postback_enabled($config)) {
+        return;
+    }
+
+    if (!$paymentData->isSuccessfulDeposit(get_postback_success_states($config))) {
+        log_event($webhookLogConfig, 'webhook_postback_skipped', [
+            'reason' => 'payment_not_eligible',
+            'normalized' => $paymentData->normalized(),
+        ]);
+        return;
+    }
+
+    $clickIdKey = get_postback_click_id_key($config);
+    $clickId = $paymentData->getTrackingValue($clickIdKey);
+    if ($clickId === null) {
+        log_event($webhookLogConfig, 'webhook_postback_skipped', [
+            'reason' => 'missing_click_id',
+            'clickIdKey' => $clickIdKey,
+            'normalized' => $paymentData->normalized(),
+            'trackingParams' => $paymentData->trackingParams,
+        ]);
+        return;
+    }
+
+    $identity = $paymentData->postbackIdentity();
+    if ($identity === null) {
+        log_event($webhookLogConfig, 'webhook_postback_skipped', [
+            'reason' => 'missing_postback_identity',
+            'clickIdKey' => $clickIdKey,
+            'normalized' => $paymentData->normalized(),
+        ]);
+        return;
+    }
+
+    if (was_postback_sent($config, $identity)) {
+        log_event($webhookLogConfig, 'webhook_postback_skipped', [
+            'reason' => 'duplicate_postback',
+            'identity' => $identity,
+            'clickId' => $clickId,
+            'normalized' => $paymentData->normalized(),
+        ]);
+        return;
+    }
+
+    $template = trim((string)($config['POSTBACK_URL_TEMPLATE'] ?? ''));
+    if ($template === '') {
+        log_event($webhookLogConfig, 'webhook_postback_skipped', [
+            'reason' => 'missing_postback_template',
+            'identity' => $identity,
+            'clickId' => $clickId,
+            'normalized' => $paymentData->normalized(),
+        ]);
+        return;
+    }
+
+    $postbackUrl = render_postback_url_template($template, build_postback_placeholder_values($config, $paymentData));
+    $result = send_postback_with_retry($config, $postbackUrl);
+
+    if ($result['ok'] ?? false) {
+        mark_postback_sent($config, $identity, [
+            'postbackUrl' => $postbackUrl,
+            'clickId' => $clickId,
+            'normalized' => $paymentData->normalized(),
+            'attempts' => $result['attempts'] ?? [],
+        ]);
+
+        log_event($webhookLogConfig, 'webhook_postback_sent', [
+            'identity' => $identity,
+            'clickId' => $clickId,
+            'postbackUrl' => $postbackUrl,
+            'normalized' => $paymentData->normalized(),
+            'attempts' => $result['attempts'] ?? [],
+            'finalStatusCode' => $result['finalStatusCode'] ?? null,
+            'responseBody' => $result['responseBody'] ?? null,
+        ]);
+        return;
+    }
+
+    $logData = [
+        'identity' => $identity,
+        'clickId' => $clickId,
+        'postbackUrl' => $postbackUrl,
+        'normalized' => $paymentData->normalized(),
+        'attempts' => $result['attempts'] ?? [],
+        'finalStatusCode' => $result['finalStatusCode'] ?? null,
+        'finalError' => $result['finalError'] ?? null,
+        'responseBody' => $result['responseBody'] ?? null,
+    ];
+
+    log_event($webhookLogConfig, 'webhook_postback_failed', $logData);
+    log_event($errorLogConfig, 'webhook_postback_failed', $logData);
 }
