@@ -25,6 +25,34 @@ final class InputUtilsTest extends TestCase
         $this->assertSame('customer@example.com', resolve_email('not-an-email', 'customer@example.com'));
     }
 
+    public function testBuildReferenceIdUsesClickidWhenPresent(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^abc123-test_\\d{8}_\\d{6}$/',
+            build_reference_id([
+                'clickid' => 'abc123-test',
+            ])
+        );
+    }
+
+    public function testBuildReferenceIdSanitizesClickid(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^abc_123_\\d{8}_\\d{6}$/',
+            build_reference_id([
+                'clickid' => '  abc 123  ',
+            ])
+        );
+    }
+
+    public function testBuildReferenceIdFallsBackWhenClickidIsMissing(): void
+    {
+        $this->assertMatchesRegularExpression(
+            '/^landing_\\d{8}_\\d{6}_[a-f0-9]{6}$/',
+            build_reference_id([])
+        );
+    }
+
     public function testCollectForwardedQueryParamsKeepsOnlyWhitelistedKeys(): void
     {
         $config = [

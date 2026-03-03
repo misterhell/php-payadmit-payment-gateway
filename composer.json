@@ -3,7 +3,7 @@
     "description": "PayAdmit PHP module test suite",
     "type": "project",
     "require-dev": {
-        "phpunit/phpunit": "^9.6"
+        "phpunit/phpunit": "^11"
     },
     "scripts": {
         "test": "phpunit"

@@ -19,7 +19,6 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     exit;
 }
 
-$referenceId = sprintf('landing_%s_%s', gmdate('Ymd_His'), bin2hex(random_bytes(3)));
 $successReturnUrl = build_absolute_url(
     (string)($config['BASE_URL'] ?? ''),
     (string)($config['SITE_BASE_PATH'] ?? ''),
@@ -44,6 +43,7 @@ $amount = resolve_amount($_POST['amount'] ?? null, (float)($config['PAYMENT_AMOU
 $currency = resolve_currency($_POST['currency'] ?? null, (string)($config['PAYMENT_CURRENCY'] ?? 'EUR'));
 $customerEmail = resolve_email($_POST['customer_email'] ?? null, (string)($config['CUSTOMER_EMAIL'] ?? 'customer@example.com'));
 $forwardedQueryParams = collect_forwarded_query_params($config, $_GET, $_POST['forward_query'] ?? null);
+$referenceId = build_reference_id($forwardedQueryParams);
 $successReturnUrl = append_query_params_with_priority_limit(
     $successReturnUrl,
     $forwardedQueryParams,

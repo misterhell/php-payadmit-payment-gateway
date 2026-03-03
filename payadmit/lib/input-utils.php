@@ -37,6 +37,25 @@ function resolve_email(mixed $postEmail, string $default): string
     return $default;
 }
 
+function build_reference_id(array $forwardedParams): string
+{
+    $clickId = trim((string)($forwardedParams['clickid'] ?? $forwardedParams['click_id'] ?? ''));
+    if ($clickId !== '') {
+        $sanitized = preg_replace('/[^A-Za-z0-9_.-]+/', '_', $clickId);
+        $sanitized = is_string($sanitized) ? trim($sanitized, '._-') : '';
+
+        if ($sanitized !== '') {
+            $timestamp = gmdate('Ymd_His');
+            $maxClickIdLength = 128 - 1 - strlen($timestamp);
+            $prefix = substr($sanitized, 0, max(1, $maxClickIdLength));
+
+            return $prefix . '_' . $timestamp;
+        }
+    }
+
+    return sprintf('landing_%s_%s', gmdate('Ymd_His'), bin2hex(random_bytes(3)));
+}
+
 function collect_forwarded_query_params(array $config, array $queryParams, mixed $forwardFromPost): array
 {
     $params = [];
