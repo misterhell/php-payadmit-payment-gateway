@@ -28,15 +28,15 @@ final class InputUtilsTest extends TestCase
     public function testCollectForwardedQueryParamsKeepsOnlyWhitelistedKeys(): void
     {
         $config = [
-            'FORWARDED_PARAM_KEYS' => ['click_id', 'sub1'],
+            'FORWARDED_PARAM_KEYS' => ['clickid', 'click_id', 'sub1'],
         ];
 
         $result = collect_forwarded_query_params(
             $config,
-            ['click_id' => 'abc', 'ignored' => 'nope'],
+            ['clickid' => 'abc123', 'click_id' => 'abc', 'ignored' => 'nope'],
             ['sub1' => 'hello', 'ignored2' => 'skip']
         );
 
-        $this->assertSame(['click_id' => 'abc', 'sub1' => 'hello'], $result);
+        $this->assertSame(['clickid' => 'abc123', 'click_id' => 'abc', 'sub1' => 'hello'], $result);
     }
 }

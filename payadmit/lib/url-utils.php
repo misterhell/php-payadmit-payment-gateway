@@ -63,7 +63,85 @@ function append_query_params_to_url(string $url, array $params): string
     }
 
     $merged = $existing + $params;
-    $query = http_build_query($merged, '', '&', PHP_QUERY_RFC3986);
+    return rebuild_url_with_query($parts, $merged);
+}
+
+function append_query_params_with_priority_limit(string $url, array $params, int $maxLength, array $priorityKeys = []): string
+{
+    if ($params === [] || $maxLength <= 0) {
+        return $url;
+    }
+
+    $parts = parse_url($url);
+    if (!is_array($parts)) {
+        return $url;
+    }
+
+    $existing = [];
+    if (isset($parts['query']) && is_string($parts['query'])) {
+        parse_str($parts['query'], $existing);
+    }
+
+    $priorityLookup = [];
+    foreach ($priorityKeys as $key) {
+        if (!is_string($key)) {
+            continue;
+        }
+
+        $trimmedKey = trim($key);
+        if ($trimmedKey === '') {
+            continue;
+        }
+
+        $priorityLookup[$trimmedKey] = true;
+    }
+
+    $orderedParams = [];
+    foreach ($params as $key => $value) {
+        if (!is_string($key)) {
+            continue;
+        }
+
+        if (array_key_exists($key, $existing)) {
+            continue;
+        }
+
+        if (isset($priorityLookup[$key])) {
+            $orderedParams[$key] = $value;
+        }
+    }
+
+    foreach ($params as $key => $value) {
+        if (!is_string($key)) {
+            continue;
+        }
+
+        if (array_key_exists($key, $existing) || isset($priorityLookup[$key])) {
+            continue;
+        }
+
+        $orderedParams[$key] = $value;
+    }
+
+    $merged = $existing;
+    foreach ($orderedParams as $key => $value) {
+        $candidate = $merged;
+        $candidate[$key] = $value;
+
+        $candidateUrl = rebuild_url_with_query($parts, $candidate);
+        if (strlen($candidateUrl) > $maxLength) {
+            continue;
+        }
+
+        $merged = $candidate;
+    }
+
+    return rebuild_url_with_query($parts, $merged);
+}
+
+function rebuild_url_with_query(array $parts, array $queryParams): string
+{
+    $query = http_build_query($queryParams, '', '&', PHP_QUERY_RFC3986);
 
     $scheme = isset($parts['scheme']) ? $parts['scheme'] . '://' : '';
     $host = $parts['host'] ?? '';

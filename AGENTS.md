@@ -8,13 +8,13 @@ Main flow:
 1. Site form posts to `payadmit/create-payment.php` (optional overrides: `amount`, `currency`, `customer_email`; optional `forward_query[...]` for URL param forwarding).
 2. `create-payment.php` creates a `DEPOSIT` payment via PayAdmit API.
 3. User is redirected to `result.redirectUrl`.
-4. User is returned to configured success/decline pages (default success: `/site/dir-success/`), with forwarded query params attached to success URL.
+4. User is returned to configured success/decline pages (default success: `/site/dir-success/`), with forwarded query params such as `clickid` attached to the success URL.
 5. Request payload includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, and `declineReturnUrl`; `returnUrl` mirrors `successReturnUrl`.
 6. PayAdmit callback is accepted by `payadmit/webhook.php`.
 7. Payment events are logged separately to daily files under `payadmit/logs/` (for example `payment-2026-03-02.log`).
 8. Webhook events are logged separately to daily files under `payadmit/logs/` (for example `webhook-2026-03-02.log`).
 9. Errors are logged separately to daily files under `payadmit/logs/` (for example `error-2026-03-02.log`).
-10. Whitelisted tracking params such as `click_id` are stored locally by `referenceId` and attached to webhook log entries.
+10. Whitelisted tracking params such as `clickid` are stored locally by `referenceId`, attached to `successReturnUrl` and `webhookUrl`, and attached to webhook log entries.
 11. Successful `COMPLETED` `DEPOSIT` webhooks may trigger a configurable postback request, with simple retries and duplicate protection.
 12. `test-postback.php` is a receive-only test endpoint for validating incoming postback requests and logging their contents.
 
@@ -33,6 +33,7 @@ Main flow:
 
 - `payadmit/create-payment.php`: builds payload, calls PayAdmit, handles redirect/errors.
 - `payadmit/webhook.php`: accepts callback payload and logs it.
+- `payadmit/integration.php`: minimal site integration helper; resolve the payment form action and render allowed forwarded params with one function call each.
 - `payadmit/lib/payadmit-client.php`: cURL request wrapper for create payment.
 - `payadmit/lib/logger.php`: JSONL logger with sensitive field redaction.
 - `payadmit/lib/postback-sender.php`: sends configurable conversion postbacks with retry delays.
@@ -50,7 +51,7 @@ Main flow:
 - `BASE_URL` must be public and match current domain.
 - `SITE_BASE_PATH` is the single prefix for subdirectory deployment.
 - Non-absolute configured paths are resolved as `BASE_URL + SITE_BASE_PATH + PATH` unless they are already absolute URLs.
-- `FORWARDED_PARAM_KEYS` is the source of truth for which incoming params are persisted and attached to webhook events.
+- `FORWARDED_PARAM_KEYS` is the source of truth for which incoming params are persisted and attached to success URLs, webhook URLs, and webhook events.
 - `POSTBACK_URL_TEMPLATE` is the source of truth for the conversion endpoint; default click ID handling expects `{clickid}` and reads it from webhook query params first.
 - `POSTBACK_STORE_DIR` must stay writable by PHP so duplicate postbacks can be suppressed.
 - `test-postback.php` writes to `payadmit/logs/test-postback-YYYY-MM-DD.log` and should only be used as a temporary test receiver.

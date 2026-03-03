@@ -8,6 +8,7 @@ require_once __DIR__ . '/lib/postback-store.php';
 require_once __DIR__ . '/lib/tracking-store.php';
 require_once __DIR__ . '/lib/webhook-payment-data.php';
 require_once __DIR__ . '/lib/webhook-utils.php';
+require_once __DIR__ . '/lib/input-utils.php';
 $webhookLogConfig = with_log_path($config, 'WEBHOOK_LOG_PATH');
 $errorLogConfig = with_log_path($config, 'ERROR_LOG_PATH');
 
@@ -43,7 +44,7 @@ if (!is_array($decodedBody) || json_last_error() !== JSON_ERROR_NONE) {
 
 $referenceId = pick_nested_value($decodedBody, [['referenceId'], ['result', 'referenceId'], ['data', 'referenceId']]);
 $trackingParams = load_tracking_context($config, is_string($referenceId) ? $referenceId : null);
-$trackingParams = array_merge($trackingParams, collect_query_tracking_params($_GET));
+$trackingParams = array_merge($trackingParams, collect_query_tracking_params($config, $_GET));
 $paymentData = WebhookPaymentData::fromPayload($decodedBody, $trackingParams);
 
 log_event($webhookLogConfig, 'webhook_received', [

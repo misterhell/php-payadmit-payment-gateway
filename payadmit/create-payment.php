@@ -10,6 +10,7 @@ require_once __DIR__ . '/lib/input-utils.php';
 
 $paymentLogConfig = with_log_path($config, 'PAYMENT_LOG_PATH');
 $errorLogConfig = with_log_path($config, 'ERROR_LOG_PATH');
+$payadmitReturnUrlLimit = 256;
 
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') !== 'POST') {
     http_response_code(405);
@@ -43,9 +44,61 @@ $amount = resolve_amount($_POST['amount'] ?? null, (float)($config['PAYMENT_AMOU
 $currency = resolve_currency($_POST['currency'] ?? null, (string)($config['PAYMENT_CURRENCY'] ?? 'EUR'));
 $customerEmail = resolve_email($_POST['customer_email'] ?? null, (string)($config['CUSTOMER_EMAIL'] ?? 'customer@example.com'));
 $forwardedQueryParams = collect_forwarded_query_params($config, $_GET, $_POST['forward_query'] ?? null);
-$successReturnUrl = append_query_params_to_url($successReturnUrl, $forwardedQueryParams);
+$successReturnUrl = append_query_params_with_priority_limit(
+    $successReturnUrl,
+    $forwardedQueryParams,
+    $payadmitReturnUrlLimit,
+    ['clickid']
+);
 $returnUrl = $successReturnUrl;
+$webhookUrl = append_query_params_to_url($webhookUrl, $forwardedQueryParams);
 store_tracking_context($config, $referenceId, $forwardedQueryParams);
+
+$validatedReturnUrls = [
+    'returnUrl' => $returnUrl,
+    'pendingReturnUrl' => $pendingReturnUrl,
+    'successReturnUrl' => $successReturnUrl,
+    'declineReturnUrl' => $declineReturnUrl,
+];
+
+foreach ($validatedReturnUrls as $urlKey => $urlValue) {
+    if (strlen($urlValue) <= $payadmitReturnUrlLimit) {
+        continue;
+    }
+
+    log_event($errorLogConfig, 'payment_create_error', [
+        'referenceId' => $referenceId,
+        'error' => $urlKey . ' exceeds PayAdmit limit of 256 characters',
+        'urlKey' => $urlKey,
+        'urlLength' => strlen($urlValue),
+    ]);
+
+    http_response_code(502);
+    header('Content-Type: text/html; charset=utf-8');
+    ?>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Payment Creation Error</title>
+    <style>
+        body { font-family: Arial, sans-serif; background: #f8fafc; color: #111827; margin: 0; }
+        .box { max-width: 640px; margin: 60px auto; background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 24px; }
+        a { color: #0f766e; text-decoration: none; }
+    </style>
+</head>
+<body>
+<div class="box">
+    <h1>Failed to create payment</h1>
+    <p>Configured return URL is too long for PayAdmit.</p>
+    <p><a href="<?= htmlspecialchars(build_site_path((string)($config['SITE_BASE_PATH'] ?? ''), (string)($config['LANDING_RETURN_PATH'] ?? '/site/dir1/')), ENT_QUOTES, 'UTF-8') ?>">Back to landing page</a></p>
+</div>
+</body>
+</html>
+<?php
+    exit;
+}
 
 $payload = [
     'referenceId' => $referenceId,
@@ -67,6 +120,7 @@ $payload = [
 log_event($paymentLogConfig, 'payment_create_request', [
     'referenceId' => $referenceId,
     'forwardedSuccessQuery' => $forwardedQueryParams,
+    'webhookQuery' => $forwardedQueryParams,
     'payload' => $payload,
 ]);
 

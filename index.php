@@ -1,16 +1,10 @@
 <?php
 declare(strict_types=1);
 
-$config = require __DIR__ . '/payadmit/config/variables.php';
-require_once __DIR__ . '/payadmit/lib/url-utils.php';
-$amount = number_format((float)($config['PAYMENT_AMOUNT'] ?? 0), 2, '.', '');
-$currency = (string)($config['PAYMENT_CURRENCY'] ?? 'EUR');
-$createPaymentPath = build_site_path(
-    (string)($config['SITE_BASE_PATH'] ?? ''),
-    (string)($config['CREATE_PAYMENT_PATH'] ?? '/payadmit/create-payment.php')
-);
-$forwardQuery = collect_safe_query_params($_GET);
+require_once __DIR__ . '/payadmit/integration.php';
 ?>
+
+
 <!doctype html>
 <html lang="en">
 <head>
@@ -58,40 +52,12 @@ $forwardQuery = collect_safe_query_params($_GET);
     <h1>PayAdmit Test Payment</h1>
     <p>Click the button below to create a payment and continue to the payment page.</p>
     <div class="details">
-        <strong>Amount:</strong> <?= htmlspecialchars($amount . ' ' . $currency, ENT_QUOTES, 'UTF-8') ?>
+        <strong>Amount:</strong> <?= htmlspecialchars(payadmit_amount_label(), ENT_QUOTES, 'UTF-8') ?>
     </div>
-    <form action="<?= htmlspecialchars($createPaymentPath, ENT_QUOTES, 'UTF-8') ?>" method="post">
-        <?php foreach ($forwardQuery as $key => $value): ?>
-            <input type="hidden" name="forward_query[<?= htmlspecialchars($key, ENT_QUOTES, 'UTF-8') ?>]" value="<?= htmlspecialchars($value, ENT_QUOTES, 'UTF-8') ?>">
-        <?php endforeach; ?>
+    <form action="<?= htmlspecialchars(payadmit_create_payment_path(), ENT_QUOTES, 'UTF-8') ?>" method="post">
+        <?php payadmit_render_forward_query_inputs(); ?>
         <button type="submit">Pay Now</button>
     </form>
 </div>
 </body>
 </html>
-<?php
-
-function collect_safe_query_params(array $query): array
-{
-    $safe = [];
-
-    foreach ($query as $key => $value) {
-        if (!is_string($key) || !is_scalar($value)) {
-            continue;
-        }
-
-        $trimmedKey = trim($key);
-        if ($trimmedKey === '' || preg_match('/^[A-Za-z0-9_.-]+$/', $trimmedKey) !== 1) {
-            continue;
-        }
-
-        $trimmedValue = trim((string)$value);
-        if ($trimmedValue === '') {
-            continue;
-        }
-
-        $safe[$trimmedKey] = $trimmedValue;
-    }
-
-    return $safe;
-}

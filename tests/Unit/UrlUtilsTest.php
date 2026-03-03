@@ -36,4 +36,35 @@ final class UrlUtilsTest extends TestCase
             )
         );
     }
+
+    public function testAppendQueryParamsWithPriorityLimitKeepsClickidFirst(): void
+    {
+        $url = append_query_params_with_priority_limit(
+            'https://example.com/top7',
+            [
+                'sub1' => str_repeat('a', 180),
+                'clickid' => 'abc123',
+                'sub2' => 'tail',
+            ],
+            50,
+            ['clickid']
+        );
+
+        $this->assertSame('https://example.com/top7?clickid=abc123&sub2=tail', $url);
+    }
+
+    public function testAppendQueryParamsWithPriorityLimitPreservesExistingQueryKeys(): void
+    {
+        $url = append_query_params_with_priority_limit(
+            'https://example.com/top7?result=success',
+            [
+                'result' => 'decline',
+                'clickid' => 'abc123',
+            ],
+            256,
+            ['clickid']
+        );
+
+        $this->assertSame('https://example.com/top7?result=success&clickid=abc123', $url);
+    }
 }

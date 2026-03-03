@@ -7,7 +7,7 @@ Primary flow:
 - your site form posts to `payadmit/create-payment.php`;
 - module creates payment via PayAdmit API;
 - customer is redirected to PayAdmit `result.redirectUrl`;
-- after payment, customer is redirected to `/site/dir-success/` (configurable), with forwarded website query params;
+- after payment, customer is redirected to `/site/dir-success/` (configurable), with forwarded website query params such as `clickid`;
 - payload now includes `returnUrl`, `pendingReturnUrl`, `successReturnUrl`, `declineReturnUrl` (`returnUrl` is set equal to `successReturnUrl`);
 - webhook callbacks are accepted by `payadmit/webhook.php`;
 - successful `COMPLETED` deposit webhooks can send a conversion postback to Binom-compatible URLs using `click_id`;
@@ -19,15 +19,21 @@ Copy only:
 
 - `payadmit/`
 
-Then update your site form action (for example from `/site/dir1/index.php`):
+Minimal PHP integration:
 
-```html
-<form action="/site/payadmit/create-payment.php" method="post">
-  <input type="hidden" name="amount" value="10.00">
-  <input type="hidden" name="currency" value="PLN">
-  <input type="hidden" name="customer_email" value="customer@example.com">
+```php
+<?php require_once __DIR__ . '/payadmit/integration.php'; ?>
+
+<form action="<?= htmlspecialchars(payadmit_create_payment_path(), ENT_QUOTES, 'UTF-8') ?>" method="post">
+  <?php payadmit_render_forward_query_inputs(); ?>
   <button type="submit">Pay Now</button>
 </form>
+```
+
+Optional helper for displaying the configured fixed amount:
+
+```php
+<?= htmlspecialchars(payadmit_amount_label(), ENT_QUOTES, 'UTF-8') ?>
 ```
 
 Optional form fields supported by `create-payment.php`:
@@ -38,15 +44,17 @@ Optional form fields supported by `create-payment.php`:
 
 If omitted or invalid, values from `payadmit/config/variables.php` are used.
 
-To forward all current page query params to the success redirect URL, add hidden `forward_query[...]` inputs.
-Only params listed in `FORWARDED_PARAM_KEYS` are persisted and later attached to webhook log events.
+To forward current page query params, use the helper from `payadmit/integration.php`.
+Only params listed in `FORWARDED_PARAM_KEYS` are persisted, appended to the success URL, appended to the webhook URL, and later attached to webhook log events.
 
 PHP page example:
 
 ```php
-<?php foreach ($_GET as $k => $v): ?>
-  <input type="hidden" name="forward_query[<?= htmlspecialchars($k, ENT_QUOTES, 'UTF-8') ?>]" value="<?= htmlspecialchars((string)$v, ENT_QUOTES, 'UTF-8') ?>">
-<?php endforeach; ?>
+<?php require_once __DIR__ . '/payadmit/integration.php'; ?>
+
+<form action="/site/payadmit/create-payment.php" method="post">
+  <?php payadmit_render_forward_query_inputs(); ?>
+</form>
 ```
 
 Plain HTML + JS example:
@@ -69,6 +77,7 @@ Plain HTML + JS example:
 
 - `payadmit/create-payment.php` - create payment and redirect.
 - `payadmit/webhook.php` - callback receiver and logger.
+- `payadmit/integration.php` - tiny helper for rendering allowed forwarded query params in your form.
 - `payadmit/config/variables.php` - all runtime settings.
 - `payadmit/lib/logger.php` - JSONL logger with redaction.
 - `payadmit/lib/postback-sender.php` - conversion postback sender with retry delays `1, 2, 5`.
@@ -93,8 +102,8 @@ Open `payadmit/config/variables.php` and set:
   - `SUCCESS_RETURN_PATH`
   - `PENDING_RETURN_PATH`
   - `DECLINE_RETURN_PATH`
-  - `WEBHOOK_PATH`
-  - `FORWARDED_PARAM_KEYS`
+- `WEBHOOK_PATH`
+- `FORWARDED_PARAM_KEYS`
   - `PAYMENT_LOG_PATH`
   - `WEBHOOK_LOG_PATH`
   - `ERROR_LOG_PATH`
@@ -112,11 +121,13 @@ Current defaults are prepared for:
 - subdirectory deployment by changing only `SITE_BASE_PATH`
 
 Path resolution rule:
+
 - absolute URL like `https://...` is used as-is
 - non-absolute path like `/payadmit/webhook.php` becomes:
   - `BASE_URL + SITE_BASE_PATH + /payadmit/webhook.php`
 
 Example:
+
 - `BASE_URL = https://example.com`
 - `SITE_BASE_PATH = /site`
 - `WEBHOOK_PATH = /payadmit/webhook.php`
@@ -169,7 +180,7 @@ composer test
   - `payment_create_error`
 
 Sensitive fields (keys, tokens, card data) are redacted automatically.
-Selected tracking params such as `click_id` are stored locally by `referenceId` and attached to webhook log entries as `trackingParams`.
+Selected tracking params such as `clickid` are stored locally by `referenceId`, attached to success and webhook URLs, and included in webhook log entries as `trackingParams`.
 
 ## Conversion postback
 
@@ -186,6 +197,7 @@ Default behavior:
 
 - postback is sent only when webhook state is `COMPLETED` and payment type is `DEPOSIT`
 - `clickid` is taken from webhook query params by default and can also fall back to stored tracking params or webhook payload
+- add `clickid` to `FORWARDED_PARAM_KEYS` if you want it to propagate from the landing page into `successReturnUrl` and `webhookUrl`
 - one immediate request is made, then retries use delays `1`, `2`, and `5` seconds
 - after a successful postback, the module stores the `referenceId`/payment identity locally and skips duplicates
 

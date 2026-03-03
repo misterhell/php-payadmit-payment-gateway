@@ -32,6 +32,7 @@ return [
 
     // Allowed URL/query params to persist and attach to webhook log context.
     'FORWARDED_PARAM_KEYS' => [
+        'clickid',
         'click_id',
         'sub1',
         'sub2',
